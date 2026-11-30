@@ -2,7 +2,7 @@
 // wraps it, never adds or removes characters (caret positions are plain-text offsets).
 
 // Escaped the way the browser serializes text (&nbsp; included), so paint() can compare innerHTML.
-const esc = s => s.replace(/[&<> ]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", " ": "&nbsp;" })[c]);
+const esc = s => s.replace(/[&<>\u00a0]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\u00a0": "&nbsp;" })[c]);
 // Non-prose (markers, URLs, links, code) is excluded from the browser's spellcheck.
 const NS = ' spellcheck="false"';
 // Markers; `hide` ones are only shown while the caret touches their .fmt element (see reveal()).

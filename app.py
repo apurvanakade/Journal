@@ -293,7 +293,7 @@ def ink_height(body):
     for d in re.findall(r'd="([^"]*)"', body):
         y = 0
         for dy in re.findall(r"-?[\d.]+", d)[1::2]:  # the start's y, then relative steps
-            y = round(y + float(dy), 1)  # rounded each step, like nums() in ink.js
+            y = round(y + float(dy), 1)  # rounded each step, like shape() in ink.js
             low = max(low, y)
     return max(11, math.ceil(low / 36) + 6) * 36
 
