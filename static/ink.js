@@ -15,15 +15,22 @@ const svg = box.querySelector(".ink-page > svg"), float = box.querySelector(".in
 const W = 700, ROW = 36, MIN_ROWS = 11, SPARE = 6;  // the server's export (SVG, ink_height) uses the same
 let H = MIN_ROWS * ROW, tool = "pen", stroke = null, at = ROW / 2;
 
-// A path's outline as absolute [x0, y0, x1, y1, …], parsed once per element.
+// A path's outline, parsed once per element: n, its points as absolute [x0, y0, x1, y1, …], and its
+// bounding box x0, y0, x1, y1 (for fit(), countWords() and the eraser's quick rejection).
 const parsed = new WeakMap();
-function nums(p) {
-  if (!parsed.has(p)) {
+function shape(p) {
+  let s = parsed.get(p);
+  if (!s) {
     const n = p.getAttribute("d").match(/-?[\d.]+/g).map(Number);
     for (let i = 2; i < n.length; i++) n[i] = Math.round((n[i] + n[i - 2]) * 10) / 10;
-    parsed.set(p, n);
+    s = { n, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (let i = 0; i < n.length; i += 2) {
+      s.x0 = Math.min(s.x0, n[i]); s.x1 = Math.max(s.x1, n[i]);
+      s.y0 = Math.min(s.y0, n[i + 1]); s.y1 = Math.max(s.y1, n[i + 1]);
+    }
+    parsed.set(p, s);
   }
-  return parsed.get(p);
+  return s;
 }
 function size(rows) {
   if (rows * ROW !== H || !svg.hasAttribute("viewBox")) {  // an unchanged viewBox still re-lays out
@@ -35,7 +42,7 @@ function size(rows) {
 }
 function fit() {
   let low = 0;
-  for (const p of svg.querySelectorAll("path")) nums(p).forEach((n, i) => { if (i % 2) low = Math.max(low, n); });
+  for (const p of svg.querySelectorAll("path")) low = Math.max(low, shape(p).y1);
   size(Math.max(MIN_ROWS, Math.ceil(low / ROW) + SPARE));
   countWords();
 }
@@ -46,12 +53,7 @@ const GAP = 8;  // matched hand counts of two real pages exactly (84 and 70 word
 function countWords() {
   const rows = new Map();
   for (const p of svg.querySelectorAll("path")) {
-    const n = nums(p);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < n.length; i += 2) {
-      x0 = Math.min(x0, n[i]); x1 = Math.max(x1, n[i]);
-      y0 = Math.min(y0, n[i + 1]); y1 = Math.max(y1, n[i + 1]);
-    }
+    const { x0, x1, y0, y1 } = shape(p);
     const r = Math.floor((y0 + y1) / 2 / ROW);
     if (!rows.has(r)) rows.set(r, []);
     rows.get(r).push([x0, x1]);
@@ -89,12 +91,15 @@ function dist(x, y, ax, ay, bx, by) {
   const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
   return Math.hypot(ax + t * dx - x, ay + t * dy - y);
 }
-// The eraser removes whole strokes whose outline passes within a few units of the pen.
+// The eraser removes whole strokes whose outline passes within REACH units of the pen. Only strokes
+// whose box is that close are checked segment by segment (a page can hold hundreds of thousands).
+const REACH = 10;
 function erase([x, y]) {
   for (const p of svg.querySelectorAll("path")) {
-    const n = nums(p);
+    const { n, x0, y0, x1, y1 } = shape(p);
+    if (x < x0 - REACH || x > x1 + REACH || y < y0 - REACH || y > y1 + REACH) continue;
     for (let i = 2; i < n.length; i += 2)
-      if (dist(x, y, n[i - 2], n[i - 1], n[i], n[i + 1]) < 10) { p.remove(); break; }
+      if (dist(x, y, n[i - 2], n[i - 1], n[i], n[i + 1]) < REACH) { p.remove(); break; }
   }
 }
 
@@ -137,7 +142,7 @@ function outline({ pts, pen }, last) {
 svg.innerHTML = INK;
 fit();
 box.hidden = !INK;
-{ const last = svg.querySelector("path:last-of-type"); if (last) place(nums(last).at(-1)); }
+{ const last = svg.querySelector("path:last-of-type"); if (last) place(shape(last).n.at(-1)); }
 
 const status = document.getElementById("ink-status");
 svg.addEventListener("pointerdown", e => {
@@ -249,7 +254,7 @@ const saver = autosaver({
     fit();
     if (body) box.hidden = false;
   },
-  saved: value => {
+  synced: value => {
     if (value.length || getText().trim()) DAYS.add(DAY); else DAYS.delete(DAY);
     renderCal();
   },

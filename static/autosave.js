@@ -7,8 +7,8 @@
 // a refresh, a closed or killed tab, or saves failing for days can't lose it; restore(), called once
 // the page has shown the server's body, puts it back and saves it through the same versioned path.
 //   url: where it loads (GET) and saves; get(): the current value; set(body): show a body (from the
-//   server, or a restored backup); saved(value): after a successful save; conflict(): when a
-//   conflict is shown;
+//   server, or a restored backup); synced(value): once the server is known to hold the value shown
+//   (a save, a load, a conflict whose two sides turned out equal); conflict(): when a conflict is shown;
 //   codec: parse(body) turns a server body into a value, format(value) back into a body, same(a, b)
 //   compares values, request(saved, value) gives the { method, body, type } that saves value over
 //   saved (type, if given, is its Content-Type), pack(saved, value) a JSON-able backup of value
@@ -39,7 +39,7 @@ const fingerprint = v => hash(typeof v === "string" ? v : JSON.stringify(v));
 // tab being hidden or closed).
 const BACKUP_DELAY = 1000;
 
-export function autosaver({ url, body, version, delay, status, label, get, set, saved: onSaved, conflict: onConflict, merge, codec = whole }) {
+export function autosaver({ url, body, version, delay, status, label, get, set, synced: onSynced, conflict: onConflict, merge, codec = whole }) {
   const { parse, format, same, request, pack, unpack } = codec;
   let saved = parse(body), timer = null, inflight = false, again = false, conflict = null, refreshing = false;
   // Values sent whose answer never came (a dropped connection, a suspended tab), as fingerprints: the
@@ -82,7 +82,7 @@ export function autosaver({ url, body, version, delay, status, label, get, set, 
     fetch(url, { method, body, keepalive, signal, headers })
       .then(async r => {
         if (r.status === 409) { pending = null; return showConflict(await r.json()); }
-        if (!r.ok) throw new Error(r.status);
+        if (!r.ok) throw Object.assign(new Error(r.status), { status: r.status });
         ({ version } = await r.json());
         saved = value;
         unsure = [];
@@ -90,17 +90,20 @@ export function autosaver({ url, body, version, delay, status, label, get, set, 
         backup();  // drops the backup, unless there were more changes meanwhile
         status.textContent = "Saved";
         note = null;
-        onSaved?.(value);
+        onSynced?.(value);
       })
       .catch(e => {
         note = null;
-        if (pending !== null) unsure.push(pending);
+        // The server refused it (4xx, short of a timeout or rate limit): it wasn't saved, and resending the
+        // same value can't help, so it waits for the next change. Anything else may have been saved
+        // anyway, and is retried. A value is remembered once, however many retries it takes.
+        const refused = e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+        if (pending !== null && !refused && !unsure.includes(pending)) unsure.push(pending);
         pending = null;
         backup();
-        // A status code means the server refused the save, not that the connection dropped: say so.
-        const why = /^\d+$/.test(e.message) ? ` (error ${e.message})` : "";
-        status.textContent = `Not saved${why}${backupFailed ? ", not backed up" : ""} — retrying`;
-        timer = setTimeout(save, 3000);
+        const why = e.status ? ` (error ${e.status})` : "";
+        status.textContent = `Not saved${why}${backupFailed ? ", not backed up" : ""}${refused ? "" : " — retrying"}`;
+        if (!refused) timer = setTimeout(save, 3000);
       })
       .finally(() => { inflight = false; if (again) { again = false; save(); } });
   }
@@ -159,10 +162,21 @@ export function autosaver({ url, body, version, delay, status, label, get, set, 
     clearTimeout(timer);
     set(theirs.body);
     backup();
+    onSynced?.(saved);
   }
 
   function showConflict(theirs, text = label) {
     const value = parse(theirs.body);
+    if (same(value, get())) {  // both sides say the same: nothing to settle
+      unsure = [];
+      saved = value;
+      version = theirs.version;
+      note = null;
+      clearTimeout(timer);
+      backup();
+      status.textContent = "Saved";
+      return onSynced?.(value);
+    }
     if (unsure.includes(fingerprint(value))) {  // our own lost save: adopt its version and carry on
       unsure = [];
       saved = value;
