@@ -3,84 +3,10 @@
 import { renderCal, today } from "./calendar.js";
 import { autosaver } from "./autosave.js";
 import { merge as diff3 } from "./vendor/diff3.js";
-
-// --- Markdown highlighting. Output text must equal the input exactly; we only wrap it. ---
-// Escaped the way the browser serializes text (&nbsp; included), so paint() can compare innerHTML.
-const esc = s => s.replace(/[&<>\u00a0]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\u00a0": "&nbsp;" })[c]);
-// Non-prose (markers, URLs, links, code) is excluded from the browser's spellcheck.
-const NS = ' spellcheck="false"';
-// Markers; `hide` ones are only shown while the caret touches their .fmt element (see reveal()).
-const mk = (s, hide) => `<span class="md${hide ? " hide" : ""}"${NS}>${esc(s)}</span>`;
-const link = (href, text) =>
-  /^(https?:|mailto:|\/)/i.test(href)
-    ? `<a href="${esc(href).replace(/"/g, "&quot;")}"${NS}>${esc(text)}</a>`
-    : esc(text);
-
-const INLINE = new RegExp([
-  /(`+)(.+?)\1/,                                    // 1,2 code
-  /\[\[([^\]\n]+)\]\]/,                             // 3 [[2024-01-31]] wiki link
-  /\[([^\]\n]+)\]\(([^()\s]+)\)/,                   // 4,5 [text](url)
-  /(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/,         // 6 bare url
-  /(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\7(?!\w)/,      // 7,8 bold
-  /(?<!\w)(\*|_)(?=\S)(.+?)(?<=\S)\9(?!\w)/,         // 9,10 italic
-  /~~(?=\S)(.+?)(?<=\S)~~/,                         // 11 strikethrough
-].map(r => r.source).join("|"), "g");
-
-function inline(s) {
-  let out = "", i = 0;
-  for (const m of s.matchAll(INLINE)) {
-    out += esc(s.slice(i, m.index));
-    i = m.index + m[0].length;
-    if (m[1]) out += `<code class="fmt"${NS}>${mk(m[1], 1)}${esc(m[2])}${mk(m[1], 1)}</code>`;
-    else if (m[3]) {
-      const day = m[3].match(/^\d{4}-\d{2}-\d{2}/);
-      out += `<span class="fmt"${NS}>${mk("[[", 1)}${day ? link("/" + day[0], m[3]) : esc(m[3])}${mk("]]", 1)}</span>`;
-    }
-    else if (m[4]) out += `<span class="fmt">${mk("[", 1)}${link(m[5], m[4])}${mk(`](${m[5]})`, 1)}</span>`;
-    else if (m[6]) out += link(m[6], m[6]);
-    else if (m[7]) out += `<b class="fmt">${mk(m[7], 1)}${inline(m[8])}${mk(m[7], 1)}</b>`;
-    else if (m[9]) out += `<i class="fmt">${mk(m[9], 1)}${inline(m[10])}${mk(m[9], 1)}</i>`;
-    else out += `<s class="fmt">${mk("~~", 1)}${inline(m[11])}${mk("~~", 1)}</s>`;
-  }
-  return out + esc(s.slice(i));
-}
-
-const ITEM = /^(\s*(?:[-*+]|\d+[.)]) (?:\[[ xX]\] )?)(.*)/;
-const RULE = /^ {0,3}([-*_])( ?\1){2,}\s*$/;  // a horizontal rule: ---, - - -, ***
-
-function lineHtml(line) {
-  let m;
-  if ((m = line.match(/^(#{1,6} )(.*)/))) return `<span class="fmt h h${m[1].length - 1}">${mk(m[1], 1)}${inline(m[2])}</span>`;
-  // Rule: a full-width line; the marker text stays in place (transparent) so the caret can land on it.
-  if (RULE.test(line)) return `<span class="fmt hr">${mk(line)}</span>`;
-  if ((m = line.match(ITEM))) return mk(m[1]) + inline(m[2]);
-  if ((m = line.match(/^(>+ ?)(.*)/))) return `<span class="quote">${mk(m[1])}${inline(m[2])}</span>`;
-  return inline(line);
-}
-
-// A paragraph's timestamp, "**09:05 am.** " at the start of its line (see stampHere()). It's drawn small in
-// the left margin as "9:05 am"; the rest of its text is hidden (still in textContent, like the markers).
-const STAMP = /^\*\*(\d\d):(\d\d) ([ap]m)\.\*\* /, STAMPS = new RegExp(STAMP.source, "gm");
-function stampHtml([, h, m, ap]) {
-  const zero = h[0] === "0" ? "0" : "";
-  return `<span class="stamp"${NS}><span class="x">**${zero}</span>${h.slice(zero.length)}:${m} ${ap}<span class="x">.** </span></span>`;
-}
-
-// Each non-empty line outside code is a paragraph (.p) with a gap below it, parskip-style;
-// list items stay tight (.li) except the last of a run. The "\n"s stay outside the wrappers.
-function markdown(text) {
-  let fence = false;
-  const lines = text.split("\n");
-  return lines.map((line, i) => {
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; return `<span class="md code-line"${NS}>${esc(line)}</span>`; }
-    if (fence) return `<span class="code-line"${NS}>${esc(line)}</span>`;
-    if (!line) return "";
-    const s = line.match(STAMP);
-    if (s) return `<span class="p">${stampHtml(s)}${inline(line.slice(s[0].length))}</span>`;
-    const tight = ITEM.test(line) && i + 1 < lines.length && ITEM.test(lines[i + 1]);
-    return `<span class="${tight ? "li" : "p"}">${lineHtml(line)}</span>`;
-  }).join("\n");
-}
+import { markdown, plain, RULE, STAMP, STAMPS } from "./markdown.js";
+import { htmlToMarkdown } from "./paste.js";
+import { typingAssist } from "./assist.js";
+import { inbox } from "./inbox.js";
 
 // --- Text and caret as plain-text offsets ---
 const ed = document.getElementById("ed");
@@ -323,160 +249,14 @@ function keepOutOfStamp(sel) {
   setSel([to, to]);
 }
 
-// --- Pasted rich text (a web page, Google Docs, Word) as Markdown ---
-// Only HTML with something Markdown can carry is converted; anything else (a code editor's colored spans)
-// pastes as its plain text, whitespace and all. Copied from GTD's notes.js; keep in sync.
-const RICH = "b,strong,i,em,s,del,strike,a[href],h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre,code,hr,table," +
-             "[style*=font-weight],[style*=font-style],[style*=line-through]";
-const BLOCK = new Set(["P", "DIV", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "NAV", "FIGURE",
-                       "FIGCAPTION", "DL", "DT", "DD", "TABLE", "THEAD", "TBODY", "TR", "ADDRESS", "DETAILS", "SUMMARY"]);
-const SKIP = new Set(["SCRIPT", "STYLE", "HEAD", "TITLE", "META", "LINK", "TEMPLATE", "NOSCRIPT", "IMG", "SVG", "BUTTON"]);
-const SAFE = /^([a-z][\w+.-]*:\/\/|mailto:)/i;  // what the renderer links (a pasted page's relative links mean nothing here)
 
-// Marks hug their text (`**a** `, not `**a **`), or the renderer wouldn't read them.
-const wrap = (s, a, b = a) => { const m = s.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] ? m[1] + a + m[2] + b + m[3] : s; };
-const KEYS = ["href", "bold", "italic", "strike", "code"];
-// A line's text runs (each with its style) as Markdown: neighbours sharing a style share one mark.
-function runs(segs, k = 0) {
-  if (k === KEYS.length) return segs.map(s => s.text).join("");
-  let out = "";
-  for (let i = 0; i < segs.length; ) {
-    let j = i;
-    while (j < segs.length && segs[j][KEYS[k]] === segs[i][KEYS[k]]) j++;
-    const group = segs.slice(i, j), v = group[0][KEYS[k]];
-    if (!v) out += runs(group, k + 1);
-    else if (KEYS[k] === "href") {
-      const text = group.map(s => s.text).join("").replace(/[[\]]/g, "").trim();
-      const url = v.replace(/[\s()]/g, c => encodeURIComponent(c));
-      out += !text || text === v ? (/^[a-z][\w+.-]*:\/\//i.test(v) ? url : `[${v}](${url})`) : wrap(text, "[", `](${url})`);
-    }
-    else if (KEYS[k] === "code") {
-      const text = group.map(s => s.text).join(""), ticks = text.includes("`") ? "``" : "`";
-      out += wrap(text, ticks);
-    }
-    else out += wrap(runs(group, k + 1), {bold: "**", italic: "_", strike: "~~"}[KEYS[k]]);
-    i = j;
-  }
-  return out;
+let composing = false;
+const assist = typingAssist({ getText, getSel, insert, pointAt, composing: () => composing });
+function hintSoon() {
+  assist.hintSoon(lifted);
+  lifted = false;
 }
 
-function htmlToMarkdown(html) {
-  const body = new DOMParser().parseFromString(html, "text/html").body;  // inert: nothing runs or loads
-  if (!body.querySelector(RICH)) return null;
-  const lines = [];
-  let ctx = {quote: 0, lists: []}, lead = "", segs = [];
-  const indent = () => "> ".repeat(ctx.quote) + "  ".repeat(ctx.lists.length);
-  // A block's line is done: kept if it has any text; the next one starts at the current depth.
-  function flush() {
-    const text = runs(segs).trimEnd();
-    if (text.trim()) lines.push(lead + (segs[0]?.pre ? text : text.trimStart()));
-    if (text.trim() || !lead.trim()) { lead = indent(); segs = []; }  // a list item's marker waits for its text
-  }
-  function text(s, st) {
-    if (!st.pre) {
-      s = s.replace(/\s+/g, " ");
-      const before = segs.length ? segs[segs.length - 1].text : " ";
-      if (before.endsWith(" ")) s = s.replace(/^ /, "");
-    }
-    if (s) segs.push({...st, text: s});
-  }
-  function walk(node, st) {
-    if (node.nodeType === Node.TEXT_NODE) return text(node.data, st);
-    if (node.nodeType !== Node.ELEMENT_NODE || SKIP.has(node.tagName)) return;
-    const tag = node.tagName, css = node.style;
-    st = {...st};
-    const w = css.fontWeight;
-    if (/^(B|STRONG)$/.test(tag) || w === "bold" || +w >= 600) st.bold = true;
-    if (w === "normal" || (+w && +w < 600)) st.bold = false;
-    if (/^(I|EM)$/.test(tag) || css.fontStyle === "italic") st.italic = true;
-    if (css.fontStyle === "normal") st.italic = false;
-    if (/^(S|DEL|STRIKE)$/.test(tag) || css.textDecoration.includes("line-through")) st.strike = true;
-    if (/^(CODE|KBD|SAMP|TT)$/.test(tag)) st.code = true;
-    if (/^pre/.test(css.whiteSpace)) st.pre = true;
-    if (tag === "A") { const h = node.getAttribute("href") ?? ""; st.href = SAFE.test(h) ? h : null; }
-    const kids = () => node.childNodes.forEach(n => walk(n, st));
-    const nest = (change, f) => { const old = ctx; ctx = {...ctx, ...change}; flush(); f(); flush(); ctx = old; lead = indent(); };
-    if (tag === "BR") flush();
-    else if (tag === "HR") { flush(); lines.push(indent() + "---"); }
-    else if (/^H[1-6]$/.test(tag)) { flush(); lead = indent() + "#".repeat(+tag[1]) + " "; kids(); flush(); }
-    else if (tag === "PRE") {
-      flush();
-      lines.push(indent() + "```", ...node.textContent.replace(/\n$/, "").split("\n").map(l => indent() + l), indent() + "```");
-    }
-    else if (tag === "BLOCKQUOTE") nest({quote: ctx.quote + 1}, kids);
-    else if (tag === "UL" || tag === "OL")
-      nest({lists: [...ctx.lists, {ordered: tag === "OL", n: +(node.getAttribute("start") ?? 1)}]}, kids);
-    else if (tag === "LI") {
-      flush();
-      const list = ctx.lists[ctx.lists.length - 1] ?? {ordered: false, n: 1};
-      const box = node.querySelector(":scope > input[type=checkbox], :scope > p > input[type=checkbox]");
-      lead = "> ".repeat(ctx.quote) + "  ".repeat(Math.max(ctx.lists.length - 1, 0)) +
-             (list.ordered ? `${list.n++}. ` : "- ") + (box ? `[${box.checked ? "x" : " "}] ` : "");
-      kids();
-      flush();
-    }
-    else if (tag === "TD" || tag === "TH") { if (node.previousElementSibling) text(" | ", {}); kids(); }
-    else if (BLOCK.has(tag)) { flush(); kids(); flush(); }
-    else kids();
-  }
-  walk(body, {});
-  flush();
-  return lines.join("\n");
-}
-
-// --- Typing assists: sentence capitals, "i" → "I", names you capitalize, word completion (Tab). ---
-// Touch keyboards (iOS and iPadOS, even with a hardware keyboard, and Android) already do all of
-// this natively, so there we stay out of the way.
-const assist = !(/iPhone|iPad|iPod|Android/.test(navigator.userAgent) ||
-  (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
-let vocab = [], proper = {};   // /api/words: lowercase words by frequency; lowercase → "Name"
-if (assist) fetch("/api/words").then(r => r.json()).then(d => { vocab = d.words; proper = d.proper; }).catch(() => {});
-const declined = new Set();    // words whose fix you reverted; left alone for the rest of the visit
-let fix = null, noCapAt = -1;  // last fix (Backspace right after reverts it); where you deleted a capital
-
-// Code blocks, inline code and URLs are left alone.
-function plain(before) {
-  const line = before.slice(before.lastIndexOf("\n") + 1);
-  return (before.match(/^\s*(```|~~~)/gm) || []).length % 2 === 0 &&
-    (line.match(/`/g) || []).length % 2 === 0 && !/(:\/\/|www\.)\S*$/.test(line);
-}
-function sentenceStart(before) {
-  const line = before.slice(before.lastIndexOf("\n") + 1).replace(STAMP, "").replace(/^(#{1,6} |\s*(?:[-*+]|\d+[.)]) (?:\[[ xX]\] )?|>+ ?)/, "");
-  return /^["'“‘(*_]*$/.test(line) ||
-    /(?<!\b(?:e\.g|i\.e|vs|cf|etc|[ap]\.m)|\.\.)[.!?]["'”’)\]*_]*\s+["'“‘(*_]*$/.test(line);
-}
-
-// Called for each typed character; returns true if it inserted c (then `after`) itself.
-function assistType(c, after = "") {
-  const last = fix;
-  fix = null;
-  if (!assist || composing || !c) return false;
-  const t = getText(), sel = getSel();
-  if (!sel || sel[0] !== sel[1]) return false;
-  const a = sel[0], before = t.slice(0, a);
-  if (!plain(before)) return false;
-  if (/^\p{Ll}$/u.test(c)) {
-    if (a === noCapAt) { noCapAt = -1; return false; }  // you deleted the capital: keep it lowercase
-    if (!sentenceStart(before) || /[\p{L}\p{N}]/u.test(t[a] || "")) return false;
-    insert(c.toUpperCase());
-    fix = { cap: true, at: a, caret: a + 1 };
-    return true;
-  }
-  if (!/^[\s.,;:!?)\]"'”’]$/.test(c)) return false;
-  const m = before.match(/(?:^|[\s(\["“‘*_~>])([\p{L}'’]+)$/u);
-  const w = m?.[1];
-  if (!w || w !== w.toLowerCase() || declined.has(w)) return false;
-  let to = null;
-  if (/^i(['’](m|ll|ve|d))?$/.test(w)) to = "I" + w.slice(1);
-  else if (!/['’]/.test(c)) {
-    const [, base, s] = w.match(/^(.*?)((?:['’]s)?)$/);
-    if (proper[base]) to = proper[base] + s;
-  }
-  if (!to) return false;
-  insert(to + c + after, w.length);
-  fix = { at: a - w.length, from: w, to, caret: a + 1 };
-  return true;
-}
 // Enter in a list continues it (a new checklist item starts unticked); Enter on an empty item ends the list. A
 // rule (- - -) isn't a list. Shift+Enter is a plain newline. Same as GTD's notes.js.
 function newline() {
@@ -486,7 +266,7 @@ function newline() {
   if (m && line.length === m[0].length && (t[a] ?? "\n") === "\n")  // nothing after the prefix: the list ends here
     return apply(t.slice(0, start) + t.slice(a), start);
   const next = !m ? "" : m[1] + (m[2] ?? `${+m[3] + 1}${m[4]}`) + " " + (m[5] ? "[ ] " : "");
-  if (!assistType("\n", next)) insert("\n" + next);
+  if (!assist.type("\n", next)) insert("\n" + next);
 }
 // ⌘B / ⌘I: wrap the selection in ** or _, or unwrap it. Same as GTD's notes.js.
 function wrapWith(mark) {
@@ -498,70 +278,17 @@ function wrapWith(mark) {
     return apply(t.slice(0, a - n) + t.slice(a, b) + t.slice(b + n), [a - n, b - n]);
   apply(t.slice(0, a) + mark + t.slice(a, b) + mark + t.slice(b), [a + n, b + n]);
 }
-// Backspace straight after a fix: a capitalized word goes back to how you typed it;
-// a capitalized sentence start is deleted as usual, and retyping it lowercase sticks.
-function revert(last) {
-  const sel = getSel();
-  if (!last || !sel || sel[0] !== sel[1] || sel[0] !== last.caret) return false;
-  if (last.cap) { noCapAt = last.at; return false; }
-  const t = getText();
-  declined.add(last.from);
-  apply(t.slice(0, last.at) + last.from + t.slice(last.at + last.to.length), last.caret);
-  return true;
-}
 
-// Completion: the most frequent known word starting with the 3+ letters before the caret,
-// shown faintly after it. Tab accepts; anything else ignores it.
-const ghost = document.createElement("span");
-ghost.className = "ghost";
-ghost.hidden = true;
-document.body.append(ghost);
-let hint = "", hintAt = -1;
-function unhint() { hint = ""; hintAt = -1; ghost.hidden = true; }
-function suggest() {
-  unhint();
-  const sel = getSel();
-  if (!assist || !vocab.length || composing || !sel || sel[0] !== sel[1]) return;
-  const t = getText(), a = sel[0], before = t.slice(0, a);
-  if (/[\p{L}\p{N}]/u.test(t[a] || "") || !plain(before)) return;
-  const p = before.match(/(?:^|[^\p{L}\p{N}'’])(\p{L}{3,})$/u)?.[1];
-  if (!p) return;
-  const lp = p.toLowerCase(), w = vocab.find(w => w.length >= p.length + 2 && w.startsWith(lp));
-  if (!w) return;
-  const [node, off] = pointAt(a), r = document.createRange();
-  r.setStart(node, off);
-  const rect = r.getClientRects()[0] ?? r.getBoundingClientRect();
-  if (!rect.height) return;
-  const cs = getComputedStyle(node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
-  Object.assign(ghost.style, {
-    left: rect.left + "px", top: rect.top + "px", lineHeight: rect.height + "px",
-    fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle,
-  });
-  hint = (proper[w] ?? w).slice(p.length);
-  hintAt = a;
-  ghost.textContent = hint;
-  ghost.hidden = false;
-}
-// keepCaretUp()'s scroll event, which comes later, would hide a hint shown now: show it after that.
-function hintSoon() {
-  if (lifted) requestAnimationFrame(suggest);
-  else suggest();
-  lifted = false;
-}
 document.addEventListener("selectionchange", () => {
   const sel = getSel();
   keepOutOfStamp(sel);
   leftward = false;
   reveal(sel);
-  if (hint && sel?.[0] !== hintAt) unhint();
-  if (fix && sel?.[0] !== fix.caret) fix = null;
+  assist.moved(sel);
 });
-ed.addEventListener("blur", unhint);
-addEventListener("scroll", unhint, true);
-addEventListener("resize", unhint);
+ed.addEventListener("blur", assist.unhint);
 
-let composing = false;
-ed.addEventListener("compositionstart", () => { composing = true; unhint(); });
+ed.addEventListener("compositionstart", () => { composing = true; assist.unhint(); });
 ed.addEventListener("compositionend", () => { composing = false; edited(); });
 ed.addEventListener("input", e => {
   if (composing) return;
@@ -569,21 +296,22 @@ ed.addEventListener("input", e => {
   if (e.inputType === "insertText") hintSoon();
 });
 ed.addEventListener("beforeinput", e => {
-  const t = e.inputType, last = fix;
+  const t = e.inputType;
   let stamp;
-  if (t !== "insertText") fix = null;
+  // A fix can be reverted only by the very next Backspace, and typing starts a new one.
+  if (t !== "insertText" && t !== "deleteContentBackward") assist.forget();
   if (t === "historyUndo" || t === "historyRedo") { e.preventDefault(); step(t === "historyUndo" ? -1 : 1); }
-  else if (t === "insertParagraph") { e.preventDefault(); if (!breakBeforeStamp()) newline(); fix = null; }
-  else if (t === "insertLineBreak") { e.preventDefault(); if (!breakBeforeStamp() && !assistType("\n")) insert("\n"); fix = null; }
-  else if (t === "deleteContentBackward" && revert(last)) e.preventDefault();
+  else if (t === "insertParagraph") { e.preventDefault(); if (!breakBeforeStamp()) newline(); assist.forget(); }
+  else if (t === "insertLineBreak") { e.preventDefault(); if (!breakBeforeStamp() && !assist.type("\n")) insert("\n"); assist.forget(); }
+  else if (t === "deleteContentBackward" && assist.revert()) e.preventDefault();
   else if (t.startsWith("delete")) { if (guardStamp(e)) e.preventDefault(); }
   else if (t === "insertText" && !composing && e.data && (stamp = stampHere(e.data))) {
     e.preventDefault();
     insert(stamp);
-    if (!assistType(e.data)) insert(e.data);
+    if (!assist.type(e.data)) insert(e.data);
     hintSoon();
   }
-  else if (t === "insertText" && assistType(e.data)) { e.preventDefault(); hintSoon(); }
+  else if (t === "insertText" && assist.type(e.data)) { e.preventDefault(); hintSoon(); }
   else if (t === "insertFromPaste" || t === "insertFromDrop") {
     // Rich text comes in as Markdown (the editor holds only text); plain text as it is.
     e.preventDefault();
@@ -611,14 +339,9 @@ ed.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && k === "z") { e.preventDefault(); step(e.shiftKey ? 1 : -1); }
   else if (e.ctrlKey && k === "y") { e.preventDefault(); step(1); }
-  else if ((e.metaKey || e.ctrlKey) && (k === "b" || k === "i")) { e.preventDefault(); unhint(); wrapWith(k === "b" ? "**" : "_"); }
-  else if (e.key === "Tab" && hint && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    e.preventDefault();
-    const s = hint;
-    unhint();
-    insert(s);
-  }
-  else if (e.key === "Escape") { if (hint) unhint(); else ed.blur(); }
+  else if ((e.metaKey || e.ctrlKey) && (k === "b" || k === "i")) { e.preventDefault(); assist.unhint(); wrapWith(k === "b" ? "**" : "_"); }
+  else if (e.key === "Tab" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) { if (assist.accept()) e.preventDefault(); }
+  else if (e.key === "Escape") { if (!assist.unhint()) ed.blur(); }
   else leftward = e.key === "ArrowLeft";
 });
 
@@ -643,7 +366,7 @@ const saver = autosaver({
   url: "/api/entries/" + DAY, body: BODY, version: VERSION, delay: 5000,
   status, label: "Edited on another device",
   get: getText, set: replace,
-  saved: text => {
+  synced: text => {
     if (text.trim()) DAYS.add(DAY); else if (!document.querySelector(".ink-page > svg path")) DAYS.delete(DAY);
     renderCal();
   },
@@ -702,32 +425,7 @@ spellBtn.onclick = () => {
   ed.focus();
 };
 
-// GTD inbox capture: ⌘/ (Mac) / Ctrl+/ (Linux, Windows) or the + button.
-// The box starts with the selected text, as displayed (hidden Markdown markers left out), on one line.
-const dlg = document.getElementById("inbox");
-const inp = dlg.querySelector("input");
-let inboxSel = null;
-function openInbox() {
-  if (dlg.open) return;
-  inboxSel = getSel();
-  inp.value = getSelection().toString().replace(/\s+/g, " ").trim();
-  dlg.showModal();
-}
-const btn = document.getElementById("inbox-btn");
-btn.title += /Mac|iPhone|iPad/.test(navigator.platform) ? " (⌘/)" : " (Ctrl+/)";
-btn.onclick = openInbox;
-document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key === "/") { e.preventDefault(); openInbox(); }
-});
-dlg.querySelector("form").addEventListener("submit", () => {
-  const title = inp.value.trim();
-  if (!title) return;
-  status.textContent = "Adding to inbox…";
-  fetch("/api/inbox", { method: "POST", body: title, headers: { "X-Requested-With": "fetch" } })
-    .then(r => { if (!r.ok) throw new Error(r.status); status.textContent = "Added to inbox"; })
-    .catch(() => { status.textContent = "Inbox add failed"; inp.value = title; dlg.showModal(); });
-});
-dlg.addEventListener("close", () => { ed.focus(); if (inboxSel) setSel(inboxSel); });
+inbox({ ed, getSel, setSel });
 
 let spellOn = true;
 try { spellOn = localStorage.spellcheck !== "off"; } catch (e) {}

@@ -51,13 +51,19 @@ def connect(path=DB_PATH):
     return db
 
 
-init()
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 
 
+_ready = False
+
+
 def get_db():
+    global _ready
     if "db" not in g:
+        if not _ready:  # on first use, not at import: importing app (as the importer does) touches no DB
+            init()
+            _ready = True
         g.db = connect()
     return g.db
 
@@ -69,11 +75,17 @@ def close_db(_exc):
         db.close()
 
 
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
 def parse_day(s):
+    """A YYYY-MM-DD day, or 404 (fromisoformat alone also takes 20261130, 2026-W48-1, …: one URL per day)."""
     try:
-        return date.fromisoformat(s)
+        if DAY.fullmatch(s):
+            return date.fromisoformat(s)
     except ValueError:
-        abort(404)
+        pass
+    abort(404)
 
 
 def now():
@@ -82,6 +94,13 @@ def now():
 
 def all_days(db):
     return [r[0] for r in db.execute("SELECT day FROM entries UNION SELECT day FROM drawings ORDER BY day")]
+
+
+@app.context_processor
+def page_globals():
+    """What base.html needs on every page: the days with an entry or drawing (calendar dots), and the
+    server's today (the search page's calendar month; the scripts' "today" is the device's clock)."""
+    return {"days": all_days(get_db()), "today": date.today().isoformat()}
 
 
 def fetch(db, table, day):
@@ -123,8 +142,6 @@ def entry(day):
         ink_version=ink_version,
         prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(),
-        days=all_days(db),
-        today=date.today().isoformat(),
     )
 
 
@@ -205,9 +222,7 @@ def search():
         where = " AND ".join(["instr(pylower(body), ?)"] * len(terms))
         rows = db.execute(f"SELECT day, body FROM entries WHERE {where} ORDER BY day DESC", terms)
         results = [(date.fromisoformat(day), snippet(body, terms)) for day, body in rows]
-    return render_template(
-        "search.html", q=q, results=results, days=all_days(db), today=date.today().isoformat()
-    )
+    return render_template("search.html", q=q, results=results)
 
 
 # Typing assists (desktop): a vocabulary for word completion, and the words you always capitalize
@@ -278,7 +293,7 @@ def ink_height(body):
     for d in re.findall(r'd="([^"]*)"', body):
         y = 0
         for dy in re.findall(r"-?[\d.]+", d)[1::2]:  # the start's y, then relative steps
-            y += float(dy)
+            y = round(y + float(dy), 1)  # rounded each step, like shape() in ink.js
             low = max(low, y)
     return max(11, math.ceil(low / 36) + 6) * 36
 
