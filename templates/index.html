@@ -30,6 +30,12 @@
         <button data-tool="erase" title="Eraser" aria-label="Eraser"><svg viewBox="0 0 16 16"><path d="M9.5 2.5l4 4L7 13H4.5l-2-2zM6 6l4 4M7 13h7"/></svg></button>
       </div>
     </div>
+    {% if transcript and ink %}
+    <section class="transcript">
+      <div class="transcript-label">Transcribed{% if stale %} · from an earlier version of the drawing; updated nightly{% endif %}</div>
+      <div class="transcript-text">{% for line in transcript.split("\n") if line.strip() %}<p>{{ line }}</p>{% endfor %}</div>
+    </section>
+    {% endif %}
   </div>
   <dialog id="inbox">
     <form method="dialog"><input name="title" placeholder="Add to GTD inbox…" autocomplete="off"></form>
@@ -41,6 +47,7 @@ const BODY = {{ body | tojson }};
 const VERSION = {{ version | tojson }};
 const INK = {{ ink | tojson }};
 const INK_VERSION = {{ ink_version | tojson }};
+const INK_WORDS = {{ ink_words | tojson }};
 </script>
 <script type="module" src="{{ url_for('static', filename='editor.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='ink.js') }}"></script>

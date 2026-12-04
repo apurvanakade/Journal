@@ -8,7 +8,7 @@
 import { getStroke } from "./vendor/perfect-freehand.js";
 import { renderCal } from "./calendar.js";
 import { autosaver, hash } from "./autosave.js";
-import { getText, inkWords } from "./editor.js";
+import { getText, dropInkWords } from "./editor.js";
 
 const box = document.getElementById("ink");
 const svg = box.querySelector(".ink-page > svg"), float = box.querySelector(".ink-float");
@@ -16,7 +16,7 @@ const W = 700, ROW = 36, MIN_ROWS = 11, SPARE = 6;  // the server's export (SVG,
 let H = MIN_ROWS * ROW, tool = "pen", stroke = null, at = ROW / 2;
 
 // A path's outline, parsed once per element: n, its points as absolute [x0, y0, x1, y1, …], and its
-// bounding box x0, y0, x1, y1 (for fit(), countWords() and the eraser's quick rejection).
+// bounding box x0, y0, x1, y1 (for fit() and the eraser's quick rejection).
 const parsed = new WeakMap();
 function shape(p) {
   let s = parsed.get(p);
@@ -44,30 +44,6 @@ function fit() {
   let low = 0;
   for (const p of svg.querySelectorAll("path")) low = Math.max(low, shape(p).y1);
   size(Math.max(MIN_ROWS, Math.ceil(low / ROW) + SPARE));
-  countWords();
-}
-// A rough handwritten word count: each stroke's bounding box goes on the ruled row holding its
-// middle; within a row, strokes taken left to right join the current word while the gap to it is
-// under GAP units (i-dots, t-bars and accents overlap their word, so they join it too).
-const GAP = 8;  // matched hand counts of two real pages exactly (84 and 70 words)
-function countWords() {
-  const rows = new Map();
-  for (const p of svg.querySelectorAll("path")) {
-    const { x0, x1, y0, y1 } = shape(p);
-    const r = Math.floor((y0 + y1) / 2 / ROW);
-    if (!rows.has(r)) rows.set(r, []);
-    rows.get(r).push([x0, x1]);
-  }
-  let words = 0;
-  for (const boxes of rows.values()) {
-    boxes.sort((a, b) => a[0] - b[0]);
-    let right = -Infinity;
-    for (const [x0, x1] of boxes) {
-      if (x0 > right + GAP) words++;
-      right = Math.max(right, x1);
-    }
-  }
-  inkWords(words);
 }
 // Mid-stroke the box only grows, so the page doesn't jump under the pen.
 const grow = y => { if (y > H - SPARE * ROW) size(Math.ceil(y / ROW) + SPARE); };
@@ -257,6 +233,8 @@ const saver = autosaver({
   synced: value => {
     if (value.length || getText().trim()) DAYS.add(DAY); else DAYS.delete(DAY);
     renderCal();
+    // An erased drawing's transcription is deleted by the nightly job; stop showing and counting it now.
+    if (!value.length) { box.querySelector(".transcript")?.remove(); dropInkWords(); }
   },
   conflict: () => { box.hidden = false; },
 });

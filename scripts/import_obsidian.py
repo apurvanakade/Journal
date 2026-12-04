@@ -39,7 +39,8 @@ def main(src, db_path, stash):
     db = connect(db_path)
     imported = skipped = existing = stashed = 0
     for path in sorted(src.rglob("*")):
-        if not path.is_file() or path.name == ".DS_Store":
+        # Exported transcripts are regenerated from the drawings by scripts/transcribe.py.
+        if not path.is_file() or path.name == ".DS_Store" or path.name.endswith(".transcript.md"):
             continue
         m = NAME.match(path.name)
         text = path.read_text(encoding="utf-8") if m else ""
