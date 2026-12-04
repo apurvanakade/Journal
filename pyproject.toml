@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Minimalist journal: one entry per day"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.17.0",
     "flask>=3.0",
     "gunicorn>=22.0",
+    "resvg-py>=0.5.0",
 ]

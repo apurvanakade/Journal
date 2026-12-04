@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS drawings (  -- optional scribble box under an entry; 
     body TEXT NOT NULL,            -- bare SVG <path d="M…l…Z">s, 700 units wide (see INK, ink_height)
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS transcripts (  -- typed text of a day's drawing, by scripts/transcribe.py
+    day TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    drawing_version TEXT NOT NULL  -- the drawings.updated_at it was read from; differs once redrawn
+);
 """
 # The only drawing markup accepted: it's put back into the page with innerHTML. Each path is a
 # stroke's filled outline: an absolute start, then relative steps (see svgPath in ink.js).
@@ -103,8 +108,8 @@ def page_globals():
     return {"days": all_days(get_db()), "today": date.today().isoformat()}
 
 
-def fetch(db, table, day):
-    row = db.execute(f"SELECT body, updated_at FROM {table} WHERE day = ?", (day,)).fetchone()
+def fetch(db, table, day, version="updated_at"):
+    row = db.execute(f"SELECT body, {version} FROM {table} WHERE day = ?", (day,)).fetchone()
     return row if row else ("", "")
 
 
@@ -133,6 +138,7 @@ def entry(day):
     db = get_db()
     body, version = fetch(db, "entries", d.isoformat())
     ink, ink_version = fetch(db, "drawings", d.isoformat())
+    transcript, transcript_version = fetch(db, "transcripts", d.isoformat(), "drawing_version")
     return render_template(
         "index.html",
         day=d,
@@ -140,6 +146,8 @@ def entry(day):
         version=version,
         ink=ink,
         ink_version=ink_version,
+        transcript=transcript,
+        stale=transcript_version != ink_version,
         prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(),
     )
@@ -220,7 +228,13 @@ def search():
     results = []
     if terms:
         where = " AND ".join(["instr(pylower(body), ?)"] * len(terms))
-        rows = db.execute(f"SELECT day, body FROM entries WHERE {where} ORDER BY day DESC", terms)
+        # A day's typed entry and its drawing's transcript are searched as one text.
+        rows = db.execute(
+            "SELECT day, body FROM (SELECT day, trim(coalesce(e.body, '') || char(10, 10) || coalesce(t.body, '')) AS body "
+            "FROM (SELECT day FROM entries UNION SELECT day FROM transcripts) "
+            f"LEFT JOIN entries e USING (day) LEFT JOIN transcripts t USING (day)) WHERE {where} ORDER BY day DESC",
+            terms,
+        )
         results = [(date.fromisoformat(day), snippet(body, terms)) for day, body in rows]
     return render_template("search.html", q=q, results=results)
 
@@ -287,14 +301,21 @@ def words():
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 %d" fill="#2b2a28">%s</svg>\n'
 
 
+def outlines(body):
+    """Each stroke's outline as absolute (x, y) points: the start, then the relative steps summed,
+    rounded to tenths each step like shape() in ink.js."""
+    for d in re.findall(r'd="([^"]*)"', body):
+        n = [float(v) for v in re.findall(r"-?[\d.]+", d)]
+        x, y, pts = 0, 0, []
+        for dx, dy in zip(n[::2], n[1::2]):
+            x, y = round(x + dx, 1), round(y + dy, 1)
+            pts.append((x, y))
+        yield pts
+
+
 def ink_height(body):
     """The box height ink.js's fit() gives a drawing: 36-unit rows, 6 spare below the lowest stroke."""
-    low = 0
-    for d in re.findall(r'd="([^"]*)"', body):
-        y = 0
-        for dy in re.findall(r"-?[\d.]+", d)[1::2]:  # the start's y, then relative steps
-            y = round(y + float(dy), 1)  # rounded each step, like shape() in ink.js
-            low = max(low, y)
+    low = max((y for pts in outlines(body) for _, y in pts), default=0)
     return max(11, math.ceil(low / 36) + 6) * 36
 
 
@@ -306,6 +327,8 @@ def export():
             z.writestr(f"journal/{day}.md", body)
         for day, body in get_db().execute("SELECT day, body FROM drawings ORDER BY day"):
             z.writestr(f"journal/{day}.svg", SVG % (ink_height(body), body))
+        for day, body in get_db().execute("SELECT day, body FROM transcripts ORDER BY day"):
+            z.writestr(f"journal/{day}.transcript.md", body)
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True,
                      download_name=f"journal-{date.today().isoformat()}.zip")
