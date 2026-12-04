@@ -1,6 +1,6 @@
 // A pen stroke's points → the compact path data of its filled outline (see svgPath), via
 // perfect-freehand. Shared by the live stroke and the saved one, so lifting the pen changes nothing
-// but the end cap's simplification.
+// but dropping the predicted points and simplifying the outline.
 import { getStrokePoints, getStrokeOutlinePoints } from "./vendor/perfect-freehand.js";
 
 // perfect-freehand's thresholds are in pixels (it skips the last 3 of a stroke, for one), too coarse
