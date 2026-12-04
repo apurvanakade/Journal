@@ -1,11 +1,11 @@
 // Ink: an optional scribble box under the entry. Pen or mouse draws; fingers scroll the page
 // (palm rejection). perfect-freehand turns the pen's points (and Pencil pressure) into the outline
-// of a variable-width stroke, stored as a filled SVG <path d="M x y l dx dy …Z"> (see svgPath), so
+// of a variable-width stroke (stroke.js), stored as a filled SVG <path d="M x y l dx dy …Z">, so
 // the saved body is exactly the page's markup. Autosaved and conflict-checked like the text.
 // The box is ruled, and grows (even mid-stroke) to keep SPARE empty lines below the lowest stroke.
 // A pen / eraser pill floats in the margin beside the line last written on.
 // Expects DAY, DAYS and INK, INK_VERSION from the page.
-import { getStroke } from "./vendor/perfect-freehand.js";
+import { outline, dist } from "./stroke.js";
 import { renderCal } from "./calendar.js";
 import { autosaver, hash } from "./autosave.js";
 import { getText, dropInkWords } from "./editor.js";
@@ -61,12 +61,6 @@ function pt(e) {
   return [clamp((e.clientX - r.left) * W / r.width, W), clamp((e.clientY - r.top) * H / r.height, H)];
 }
 
-// Distance from (x, y) to the segment a–b.
-function dist(x, y, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
-  const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
-  return Math.hypot(ax + t * dx - x, ay + t * dy - y);
-}
 // The eraser removes whole strokes whose outline passes within REACH units of the pen. Only strokes
 // whose box is that close are checked segment by segment (a page can hold hundreds of thousands).
 const REACH = 10;
@@ -79,41 +73,6 @@ function erase([x, y]) {
   }
 }
 
-// Ramer–Douglas–Peucker: drop outline points within a tenth of a unit of the line their neighbours
-// make, which more than halves the saved size with no visible change.
-function simplify(pts) {
-  if (pts.length <= 2) return pts;
-  const [ax, ay] = pts[0], [bx, by] = pts.at(-1);
-  let far = 0, at = 0;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const d = dist(pts[i][0], pts[i][1], ax, ay, bx, by);
-    if (d > far) { far = d; at = i; }
-  }
-  if (far <= 0.1) return [pts[0], pts.at(-1)];
-  return [...simplify(pts.slice(0, at + 1)), ...simplify(pts.slice(at)).slice(1)];
-}
-// perfect-freehand's thresholds are in pixels (it skips the last 3 of a stroke, for one), too coarse
-// for handwriting a few units tall, so it works at SCALE× and the outline is scaled back.
-const SCALE = 4;
-const FREEHAND = { size: 2.3 * SCALE, thinning: 0.5, smoothing: 0.5, streamline: 0.4 };
-// Compact path data: an absolute start, then relative steps in tenths (whole tenths, so no rounding
-// drift), without leading zeros or spaces before minus signs: "M25.3 60.2l-.9-2.9-1.3-2.8…Z".
-function svgPath(pts) {
-  const t = pts.map(p => p.map(n => Math.round(n * 10)));
-  const num = n => (n < 0 ? "-" : "") + String(Math.abs(n) / 10).replace(/^0\./, ".");
-  let d = "";
-  for (let i = 1; i < t.length; i++) {
-    const dx = t[i][0] - t[i - 1][0], dy = t[i][1] - t[i - 1][1];
-    if (!dx && !dy) continue;
-    for (const s of [num(dx), num(dy)]) d += (d && s[0] !== "-" ? " " : "") + s;
-  }
-  return `M${t[0][0] / 10} ${t[0][1] / 10}` + (d && "l" + d) + "Z";
-}
-function outline({ pts, pen }, last) {
-  const out = getStroke(pts.map(([x, y, p]) => [x * SCALE, y * SCALE, p]),
-    { ...FREEHAND, simulatePressure: !pen, last }).map(([x, y]) => [x / SCALE, y / SCALE]);
-  return svgPath(last ? simplify(out) : out);
-}
 
 svg.innerHTML = INK;
 fit();
@@ -137,10 +96,19 @@ svg.addEventListener("pointerdown", e => {
   if (tool === "erase" || e.button === 5) { stroke = { id, erase: true, y: p[1] }; return erase(p); }
   // Mice report a flat 0.5, so their pressure is simulated from speed instead.
   const pen = e.pointerType === "pen";
-  stroke = { id, el: document.createElementNS("http://www.w3.org/2000/svg", "path"), pts: [[...p, e.pressure]], pen };
-  stroke.el.setAttribute("d", outline(stroke, false));  // a tap leaves a dot
+  stroke = { id, el: document.createElementNS("http://www.w3.org/2000/svg", "path"), pts: [[...p, e.pressure]], ahead: [], pen };
+  draw();  // a tap leaves a dot
   svg.append(stroke.el);
 });
+// The live stroke is redrawn once per frame, however many pointer events arrived (a Pencil sends up
+// to 240 a second), and runs ahead to where the browser predicts the pen is going, if it does, to
+// hide a frame or two of latency; predicted points are only drawn, never kept.
+let frame = 0;
+function draw() {
+  frame = 0;
+  const { pts, ahead, pen } = stroke;
+  stroke.el.setAttribute("d", outline(ahead.length ? pts.concat(ahead) : pts, pen, false));
+}
 svg.addEventListener("pointermove", e => {
   if (stroke?.id !== e.pointerId) return;
   const all = e.getCoalescedEvents?.();
@@ -150,12 +118,16 @@ svg.addEventListener("pointermove", e => {
     stroke.pts.push([...p, c.pressure]);
     grow(p[1]);
   }
-  if (!stroke.erase) stroke.el.setAttribute("d", outline(stroke, false));
+  if (stroke.erase) return;
+  stroke.ahead = Array.from(e.getPredictedEvents?.() ?? [], c => [...pt(c), c.pressure]);
+  frame ||= requestAnimationFrame(draw);
 });
 function end(e) {
   if (!stroke || e && e.pointerId !== stroke.id) return;
   if (!stroke.erase) {
-    stroke.el.setAttribute("d", outline(stroke, true));
+    cancelAnimationFrame(frame);
+    frame = 0;
+    stroke.el.setAttribute("d", outline(stroke.pts, stroke.pen, true));
     place(stroke.pts.at(-1)[1]);
   } else place(stroke.y);
   stroke = null;
