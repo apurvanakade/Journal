@@ -379,12 +379,18 @@ const saver = autosaver({
 });
 
 // Typed words, plus the handwritten ones counted in the drawing's transcription (INK_WORDS, from the
-// nightly job; 0 until there is one), shown as "n + m words".
+// nightly job; 0 until there is one), shown as "n + m words". ink.js drops it (dropInkWords) when the
+// drawing is erased.
+let inked = INK_WORDS;
 function count(text) {
   const typed = text.replace(STAMPS, "").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
-  const total = typed + INK_WORDS;
-  wordsEl.textContent = !total ? "" : (INK_WORDS ? `${typed} + ${INK_WORDS}` : typed) + ` word${total === 1 ? "" : "s"}`;
-  wordsEl.title = INK_WORDS ? "typed + handwritten (as transcribed)" : "";
+  const total = typed + inked;
+  wordsEl.textContent = !total ? "" : (inked ? `${typed} + ${inked}` : typed) + ` word${total === 1 ? "" : "s"}`;
+  wordsEl.title = inked ? "typed + handwritten (as transcribed)" : "";
+}
+export function dropInkWords() {
+  inked = 0;
+  count(getText());
 }
 function changed(text) {
   count(text);

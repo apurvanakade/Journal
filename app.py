@@ -154,6 +154,10 @@ def entry(day):
     )
 
 
+# Transcripts of drawings that still exist: one erased since stays in the table until the nightly job.
+TRANSCRIPTS = "(SELECT day, body FROM transcripts WHERE day IN (SELECT day FROM drawings))"
+
+
 def transcript_words(text):
     """Words in a transcription, counted like the editor's count(): runs of non-space holding a letter
     or digit, after dropping its bracketed notes ("[sketch of a graph]", "[?]") but not [illegible]."""
@@ -238,9 +242,10 @@ def search():
         where = " AND ".join(["instr(pylower(body), ?)"] * len(terms))
         # A day's typed entry and its drawing's transcript are searched as one text.
         rows = db.execute(
-            "SELECT day, body FROM (SELECT day, trim(coalesce(e.body, '') || char(10, 10) || coalesce(t.body, '')) AS body "
-            "FROM (SELECT day FROM entries UNION SELECT day FROM transcripts) "
-            f"LEFT JOIN entries e USING (day) LEFT JOIN transcripts t USING (day)) WHERE {where} ORDER BY day DESC",
+            "SELECT day, body FROM (SELECT day, "
+            "trim(coalesce(e.body, '') || char(10, 10) || coalesce(t.body, ''), char(10)) AS body "
+            f"FROM (SELECT day FROM entries UNION SELECT day FROM {TRANSCRIPTS}) "
+            f"LEFT JOIN entries e USING (day) LEFT JOIN {TRANSCRIPTS} t USING (day)) WHERE {where} ORDER BY day DESC",
             terms,
         )
         results = [(date.fromisoformat(day), snippet(body, terms)) for day, body in rows]
@@ -335,7 +340,7 @@ def export():
             z.writestr(f"journal/{day}.md", body)
         for day, body in get_db().execute("SELECT day, body FROM drawings ORDER BY day"):
             z.writestr(f"journal/{day}.svg", SVG % (ink_height(body), body))
-        for day, body in get_db().execute("SELECT day, body FROM transcripts ORDER BY day"):
+        for day, body in get_db().execute(f"SELECT day, body FROM {TRANSCRIPTS} ORDER BY day"):
             z.writestr(f"journal/{day}.transcript.md", body)
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True,

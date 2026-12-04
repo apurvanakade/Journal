@@ -8,7 +8,7 @@
 import { getStroke } from "./vendor/perfect-freehand.js";
 import { renderCal } from "./calendar.js";
 import { autosaver, hash } from "./autosave.js";
-import { getText } from "./editor.js";
+import { getText, dropInkWords } from "./editor.js";
 
 const box = document.getElementById("ink");
 const svg = box.querySelector(".ink-page > svg"), float = box.querySelector(".ink-float");
@@ -233,6 +233,8 @@ const saver = autosaver({
   synced: value => {
     if (value.length || getText().trim()) DAYS.add(DAY); else DAYS.delete(DAY);
     renderCal();
+    // An erased drawing's transcription is deleted by the nightly job; stop showing and counting it now.
+    if (!value.length) { box.querySelector(".transcript")?.remove(); dropInkWords(); }
   },
   conflict: () => { box.hidden = false; },
 });
