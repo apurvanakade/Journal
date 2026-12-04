@@ -378,20 +378,13 @@ const saver = autosaver({
   },
 });
 
-// Typed words, plus ink.js's rough count of handwritten ones (inkWords), shown as "n + m words".
-let typed = 0, inked = 0;
-function showCount() {
-  const total = typed + inked;
-  wordsEl.textContent = !total ? "" : (inked ? `${typed} + ${inked}` : typed) + ` word${total === 1 ? "" : "s"}`;
-  wordsEl.title = inked ? "typed + handwritten (estimated)" : "";
-}
+// Typed words, plus the handwritten ones counted in the drawing's transcription (INK_WORDS, from the
+// nightly job; 0 until there is one), shown as "n + m words".
 function count(text) {
-  typed = text.replace(STAMPS, "").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
-  showCount();
-}
-export function inkWords(m) {
-  inked = m;
-  showCount();
+  const typed = text.replace(STAMPS, "").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
+  const total = typed + INK_WORDS;
+  wordsEl.textContent = !total ? "" : (INK_WORDS ? `${typed} + ${INK_WORDS}` : typed) + ` word${total === 1 ? "" : "s"}`;
+  wordsEl.title = INK_WORDS ? "typed + handwritten (as transcribed)" : "";
 }
 function changed(text) {
   count(text);

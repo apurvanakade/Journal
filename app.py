@@ -148,9 +148,17 @@ def entry(day):
         ink_version=ink_version,
         transcript=transcript,
         stale=transcript_version != ink_version,
+        ink_words=transcript_words(transcript) if ink else 0,
         prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(),
     )
+
+
+def transcript_words(text):
+    """Words in a transcription, counted like the editor's count(): runs of non-space holding a letter
+    or digit, after dropping its bracketed notes ("[sketch of a graph]", "[?]") but not [illegible]."""
+    text = re.sub(r"\[(?!illegible\])[^\]]*\]", " ", text)
+    return sum(1 for w in text.split() if any(c.isalnum() for c in w))
 
 
 @app.get("/api/<any(entries, drawings):table>/<day>")

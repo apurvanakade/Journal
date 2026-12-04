@@ -45,7 +45,7 @@ Return only the transcription: no preamble, notes or commentary.
 
 def tiles(body):
     """The page as SVG slices of up to TILE_ROWS rows: each stroke goes in the slice holding its middle
-    row (like countWords() in ink.js), so no stroke is cut or shown twice."""
+    row, so no stroke is cut or shown twice."""
     rows = {}
     for pts in outlines(body):
         if not pts:
