@@ -152,7 +152,7 @@ dialog input {
 /* Pen / eraser, in the left margin beside the line last written on (ink.js sets top). */
 .ink-page { position: relative; }
 .ink-float {
-  position: absolute; left: -44px; transform: translateY(-50%); transition: top .2s;
+  position: absolute; left: -44px; transform: translateY(-31px); transition: top .2s;  /* centers the pen and eraser, the first two buttons, on the row */
   display: flex; flex-direction: column; gap: 2px; padding: 2px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
 }
