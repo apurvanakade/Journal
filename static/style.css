@@ -149,7 +149,7 @@ dialog input {
   -webkit-user-drag: none;
 }
 .ink.erase .ink-page > svg { cursor: cell; }
-/* Pen / eraser, in the left margin beside the line last written on (ink.js sets top). */
+/* Pen, eraser, undo, redo, in the left margin beside the line last written on (ink.js sets top). */
 .ink-page { position: relative; }
 .ink-float {
   position: absolute; left: -44px; transform: translateY(-31px); transition: top .2s;  /* centers the pen and eraser, the first two buttons, on the row */
