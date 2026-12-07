@@ -149,10 +149,10 @@ dialog input {
   -webkit-user-drag: none;
 }
 .ink.erase .ink-page > svg { cursor: cell; }
-/* Pen / eraser, in the left margin beside the line last written on (ink.js sets top). */
+/* Pen, eraser, undo, redo, in the left margin beside the line last written on (ink.js sets top). */
 .ink-page { position: relative; }
 .ink-float {
-  position: absolute; left: -44px; transform: translateY(-50%); transition: top .2s;
+  position: absolute; left: -44px; transform: translateY(-31px); transition: top .2s;  /* centers the pen and eraser, the first two buttons, on the row */
   display: flex; flex-direction: column; gap: 2px; padding: 2px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
 }
@@ -161,6 +161,8 @@ dialog input {
   background: none; color: var(--muted); cursor: pointer; touch-action: manipulation;
 }
 .ink-float button:hover { color: var(--fg); }
+.ink-float button:disabled { opacity: .35; cursor: default; }
+.ink-float button:disabled:hover { color: var(--muted); }
 .ink-float button.on { color: var(--accent-fg); background: var(--accent); }
 .ink-float svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 /* The drawing's typed transcription (scripts/transcribe.py, nightly), read-only. */

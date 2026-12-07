@@ -69,7 +69,11 @@ function erase([x, y]) {
     const { n, x0, y0, x1, y1 } = shape(p);
     if (x < x0 - REACH || x > x1 + REACH || y < y0 - REACH || y > y1 + REACH) continue;
     for (let i = 2; i < n.length; i += 2)
-      if (dist(x, y, n[i - 2], n[i - 1], n[i], n[i + 1]) < REACH) { p.remove(); break; }
+      if (dist(x, y, n[i - 2], n[i - 1], n[i], n[i + 1]) < REACH) {
+        stroke.gone.push(p);  // for undo
+        p.remove();
+        break;
+      }
   }
 }
 
@@ -93,7 +97,7 @@ svg.addEventListener("pointerdown", e => {
   if (stroke) end();  // a stroke whose end never arrived
   svg.setPointerCapture(e.pointerId);
   const p = pt(e), id = e.pointerId;
-  if (tool === "erase" || e.button === 5) { stroke = { id, erase: true, y: p[1] }; return erase(p); }
+  if (tool === "erase" || e.button === 5) { stroke = { id, erase: true, y: p[1], gone: [] }; return erase(p); }
   // Mice report a flat 0.5, so their pressure is simulated from speed instead.
   const pen = e.pointerType === "pen";
   stroke = { id, el: document.createElementNS("http://www.w3.org/2000/svg", "path"), pts: [[...p, e.pressure]], ahead: [], pen };
@@ -129,7 +133,11 @@ function end(e) {
     frame = 0;
     stroke.el.setAttribute("d", outline(stroke.pts, stroke.pen, true));
     place(stroke.pts.at(-1)[1]);
-  } else place(stroke.y);
+    record({ drew: stroke.el });
+  } else {
+    place(stroke.y);
+    if (stroke.gone.length) record({ gone: stroke.gone });
+  }
   stroke = null;
   fit();
   saver.changed();  // an eraser pass that hit nothing changes nothing, and the save is skipped
@@ -147,6 +155,31 @@ for (const t of ["touchstart", "touchmove"])
   svg.addEventListener(t, e => { if (pen(e)) e.preventDefault(); }, { passive: false });
 svg.addEventListener("dragstart", e => e.preventDefault());
 document.addEventListener("selectstart", e => { if (stroke) e.preventDefault(); });
+
+// Undo / redo of this visit's strokes and erasures, each pass one step; the saver sees only the
+// resulting strokes. An undone erasure's strokes are appended at the end, not put back where they
+// were: strokes all look the same, and diff() below takes new strokes to be at the end, so a stroke
+// put back in the middle of saved ones would resend every saved stroke after it. Loading another
+// version of the page (set below) makes the elements stale, so it clears both stacks.
+let undone = [], redone = [];
+const undoBtn = document.getElementById("ink-undo"), redoBtn = document.getElementById("ink-redo");
+function buttons() { undoBtn.disabled = !undone.length; redoBtn.disabled = !redone.length; }
+function record(step) { undone.push(step); redone = []; buttons(); }
+function travel(from, to, back) {
+  if (stroke || saver.conflict) return;
+  const step = from.pop();
+  if (!step) return;
+  if (step.drew) {
+    if (back) step.drew.remove(); else svg.append(step.drew);
+  } else if (back) svg.append(...step.gone);
+  else for (const p of step.gone) p.remove();
+  to.push(step);
+  buttons();
+  fit();
+  saver.changed();
+}
+undoBtn.onclick = () => travel(undone, redone, true);
+redoBtn.onclick = () => travel(redone, undone, false);
 
 for (const b of box.querySelectorAll("[data-tool]")) b.onclick = () => {
   tool = b.dataset.tool;
@@ -199,6 +232,8 @@ const saver = autosaver({
   get: () => Array.from(svg.children).filter(p => p !== stroke?.el).map(p => p.getAttribute("d")),
   set: body => {
     svg.innerHTML = body;
+    undone = []; redone = [];
+    buttons();
     fit();
     if (body) box.hidden = false;
   },
