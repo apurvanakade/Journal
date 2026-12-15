@@ -9,3 +9,7 @@ dependencies = [
     "gunicorn>=22.0",
     "resvg-py>=0.5.0",
 ]
+
+[tool.uv]
+# Keeps every machine and the server on the same uv: an older uv refuses to run.
+required-version = ">=0.13.15"
