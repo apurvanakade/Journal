@@ -12,6 +12,8 @@ uv run python scripts/import_obsidian.py ../Obsidian/Journal dev.db unmigrated  
 uv run python scripts/transcribe.py [--dry-run] [--day YYYY-MM-DD] [--png DIR] [--model ID] [--print]   # nightly handwriting transcription; --print compares models without storing
 ```
 
+`pyproject.toml` requires uv 0.13.15 or newer (`required-version`): an older uv refuses to run, so every machine and the server use the same uv.
+
 Production runs under gunicorn (single worker + threads); config in [deploy/journal.env.example](deploy/journal.env.example). `TZ` matters: "today" and displayed times use server-local time, while stored timestamps are UTC.
 
 ## Architecture

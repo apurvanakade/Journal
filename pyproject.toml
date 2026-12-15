@@ -11,5 +11,5 @@ dependencies = [
 ]
 
 [tool.uv]
-# An older uv would rewrite uv.lock in an older format: it refuses to run instead. The server's uv must satisfy it too.
+# Keeps every machine and the server on the same uv: an older uv refuses to run.
 required-version = ">=0.13.15"

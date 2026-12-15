@@ -18,6 +18,8 @@ Flask + SQLite (`entries(day, body, updated_at)`, `drawings(day, body, updated_a
 
 ## Develop
 
+Needs [uv](https://docs.astral.sh/uv/) 0.13.15 or newer (`pyproject.toml` pins it; an older uv refuses to run).
+
 ```bash
 uv run flask --app app run --debug        # uses ./dev.db
 uv run python scripts/transcribe.py --dry-run --png /tmp/pages   # what the nightly job would send, as images
@@ -25,7 +27,7 @@ uv run python scripts/transcribe.py --dry-run --png /tmp/pages   # what the nigh
 
 ## Deploy
 
-Runs anywhere Python runs. Copy [deploy/journal.env.example](deploy/journal.env.example), set `JOURNAL_DB` to a writable path and `TZ` to your timezone, then run the `CMD` under any process manager (systemd, supervisor, …) behind whatever reverse proxy you use for TLS. For transcription, also set `ANTHROPIC_API_KEY` and run `NIGHTLY` (`scripts/transcribe.py`) once a night from cron or a systemd timer, with the same environment. The author's own deploy is `git push home main` to a bare repo whose post-receive hook reruns gunicorn — one option among many, not required.
+Runs anywhere Python and uv 0.13.15 or newer run. Copy [deploy/journal.env.example](deploy/journal.env.example), set `JOURNAL_DB` to a writable path and `TZ` to your timezone, then run the `CMD` under any process manager (systemd, supervisor, …) behind whatever reverse proxy you use for TLS. For transcription, also set `ANTHROPIC_API_KEY` and run `NIGHTLY` (`scripts/transcribe.py`) once a night from cron or a systemd timer, with the same environment. The author's own deploy is `git push home main` to a bare repo whose post-receive hook reruns gunicorn — one option among many, not required.
 
 ## Importing from Obsidian
 
