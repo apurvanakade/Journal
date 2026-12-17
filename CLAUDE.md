@@ -8,7 +8,7 @@ Minimalist one-entry-per-day journal: Flask + SQLite, no build step, no JS frame
 
 ```bash
 uv run flask --app app run --debug        # dev server, uses ./dev.db (override with JOURNAL_DB)
-uv run python scripts/import_obsidian.py ../Obsidian/Journal dev.db unmigrated   # Obsidian import
+uv run python scripts/import_obsidian.py <obsidian journal dir> dev.db unmigrated   # Obsidian import
 uv run python scripts/transcribe.py [--dry-run] [--day YYYY-MM-DD] [--png DIR] [--model ID] [--print]   # nightly handwriting transcription; --print compares models without storing
 ```
 

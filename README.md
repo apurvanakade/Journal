@@ -34,5 +34,5 @@ Runs anywhere Python and uv 0.13.15 or newer run. Copy [deploy/journal.env.examp
 Only files named `YYYY-MM-DD.md` (and `YYYY-MM-DD.svg` drawings from an export) are imported; empty daily templates and days already in the DB are skipped, so nothing is overwritten. Everything else is copied to the stash dir (`unmigrated/`, gitignored).
 
 ```bash
-uv run python scripts/import_obsidian.py ../Obsidian/Journal dev.db unmigrated
+uv run python scripts/import_obsidian.py <obsidian journal dir> dev.db unmigrated
 ```

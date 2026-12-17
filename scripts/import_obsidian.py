@@ -6,7 +6,7 @@ YYYY-MM-DD.svg drawings from /export.zip are imported too. Every other file
 (non-matching names, images, ...) is copied into the stash directory, keeping
 its relative path.
 
-    uv run python scripts/import_obsidian.py ../Obsidian/Journal dev.db unmigrated
+    uv run python scripts/import_obsidian.py <obsidian journal dir> dev.db unmigrated
 """
 
 import re
